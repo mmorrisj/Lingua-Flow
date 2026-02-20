@@ -4,7 +4,8 @@ import {
   type Project, type InsertProject,
   type TranscriptionSegment, type InsertSegment,
   type LanguageModelConfig, type InsertLanguageModelConfig,
-  users, projects, transcriptionSegments, languageModelConfigs,
+  type ModelEndpoint, type InsertModelEndpoint,
+  users, projects, transcriptionSegments, languageModelConfigs, modelEndpoints,
 } from "@shared/schema";
 import { eq, desc } from "drizzle-orm";
 
@@ -30,6 +31,13 @@ export interface IStorage {
   createLanguageConfig(config: InsertLanguageModelConfig): Promise<LanguageModelConfig>;
   updateLanguageConfig(id: number, data: Partial<InsertLanguageModelConfig>): Promise<LanguageModelConfig | undefined>;
   deleteLanguageConfig(id: number): Promise<void>;
+
+  getAllModelEndpoints(): Promise<ModelEndpoint[]>;
+  getModelEndpoint(id: number): Promise<ModelEndpoint | undefined>;
+  getModelEndpointByModel(modelId: string): Promise<ModelEndpoint | undefined>;
+  createModelEndpoint(endpoint: InsertModelEndpoint): Promise<ModelEndpoint>;
+  updateModelEndpoint(id: number, data: Partial<InsertModelEndpoint>): Promise<ModelEndpoint | undefined>;
+  deleteModelEndpoint(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -123,6 +131,35 @@ export class DatabaseStorage implements IStorage {
 
   async deleteLanguageConfig(id: number): Promise<void> {
     await db.delete(languageModelConfigs).where(eq(languageModelConfigs.id, id));
+  }
+
+  async getAllModelEndpoints(): Promise<ModelEndpoint[]> {
+    return db.select().from(modelEndpoints).orderBy(desc(modelEndpoints.createdAt));
+  }
+
+  async getModelEndpoint(id: number): Promise<ModelEndpoint | undefined> {
+    const [endpoint] = await db.select().from(modelEndpoints).where(eq(modelEndpoints.id, id));
+    return endpoint;
+  }
+
+  async getModelEndpointByModel(modelId: string): Promise<ModelEndpoint | undefined> {
+    const allEndpoints = await db.select().from(modelEndpoints);
+    return allEndpoints.find((ep) => ep.isEnabled && ep.models.includes(modelId));
+  }
+
+  async createModelEndpoint(endpoint: InsertModelEndpoint): Promise<ModelEndpoint> {
+    const [created] = await db.insert(modelEndpoints).values(endpoint).returning();
+    return created;
+  }
+
+  async updateModelEndpoint(id: number, data: Partial<InsertModelEndpoint>): Promise<ModelEndpoint | undefined> {
+    const [updated] = await db.update(modelEndpoints).set(data)
+      .where(eq(modelEndpoints.id, id)).returning();
+    return updated;
+  }
+
+  async deleteModelEndpoint(id: number): Promise<void> {
+    await db.delete(modelEndpoints).where(eq(modelEndpoints.id, id));
   }
 }
 

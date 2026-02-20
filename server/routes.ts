@@ -8,20 +8,53 @@ import { readFile, unlink } from "fs/promises";
 import OpenAI, { toFile } from "openai";
 import { ensureCompatibleFormat } from "./replit_integrations/audio/client";
 import type { TranscriptionArtifact, InsertSegment } from "@shared/schema";
+import { BUILTIN_OPENAI_MODELS, MODEL_PROVIDER_TYPES } from "@shared/schema";
+import { z } from "zod";
+
+const endpointBodySchema = z.object({
+  name: z.string().min(1),
+  providerType: z.enum(MODEL_PROVIDER_TYPES),
+  baseUrl: z.string().url(),
+  apiKeyEnvVar: z.string().nullable().optional(),
+  models: z.array(z.string().min(1)).min(1),
+  isEnabled: z.boolean().optional().default(true),
+});
 
 const upload = multer({
   dest: join(tmpdir(), "linguaflow-uploads"),
   limits: { fileSize: 100 * 1024 * 1024 },
 });
 
-const openai = new OpenAI({
+const builtinOpenai = new OpenAI({
   apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
   baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
 });
 
+async function getClientForModel(modelId: string): Promise<{ client: OpenAI; resolvedModel: string }> {
+  const builtinModel = BUILTIN_OPENAI_MODELS.find((m) => m.id === modelId);
+  if (builtinModel) {
+    return { client: builtinOpenai, resolvedModel: modelId };
+  }
+
+  const endpoint = await storage.getModelEndpointByModel(modelId);
+  if (!endpoint) {
+    return { client: builtinOpenai, resolvedModel: modelId };
+  }
+
+  const apiKey = endpoint.apiKeyEnvVar ? process.env[endpoint.apiKeyEnvVar] || "" : "";
+
+  const client = new OpenAI({
+    apiKey: apiKey || "not-needed",
+    baseURL: endpoint.baseUrl,
+  });
+
+  return { client, resolvedModel: modelId };
+}
+
 async function detectLanguage(text: string, model: string): Promise<{ languageCode: string; languageName: string; confidence: string }> {
-  const response = await openai.chat.completions.create({
-    model,
+  const { client, resolvedModel } = await getClientForModel(model);
+  const response = await client.chat.completions.create({
+    model: resolvedModel,
     messages: [
       {
         role: "system",
@@ -46,8 +79,9 @@ async function detectLanguage(text: string, model: string): Promise<{ languageCo
 }
 
 async function processTextWithAI(text: string, model: string): Promise<{ segments: { text: string; speaker?: string }[] }> {
-  const response = await openai.chat.completions.create({
-    model,
+  const { client, resolvedModel } = await getClientForModel(model);
+  const response = await client.chat.completions.create({
+    model: resolvedModel,
     messages: [
       {
         role: "system",
@@ -148,7 +182,7 @@ export async function registerRoutes(
 
         // Transcribe using OpenAI
         const audioFile = await toFile(compatibleBuffer, `audio.${inputFormat}`);
-        const transcription = await openai.audio.transcriptions.create({
+        const transcription = await builtinOpenai.audio.transcriptions.create({
           file: audioFile,
           model: "gpt-4o-mini-transcribe",
           response_format: "json",
@@ -372,6 +406,92 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error deleting config:", error);
       res.status(500).json({ error: "Failed to delete config" });
+    }
+  });
+
+  // Model Endpoints CRUD
+  app.get("/api/model-endpoints", async (_req, res) => {
+    try {
+      const endpoints = await storage.getAllModelEndpoints();
+      res.json(endpoints);
+    } catch (error) {
+      console.error("Error fetching endpoints:", error);
+      res.status(500).json({ error: "Failed to fetch model endpoints" });
+    }
+  });
+
+  app.post("/api/model-endpoints", async (req, res) => {
+    try {
+      const parsed = endpointBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid endpoint data", details: parsed.error.flatten() });
+      }
+      const endpoint = await storage.createModelEndpoint({
+        ...parsed.data,
+        apiKeyEnvVar: parsed.data.apiKeyEnvVar || null,
+      });
+      res.status(201).json(endpoint);
+    } catch (error) {
+      console.error("Error creating endpoint:", error);
+      res.status(500).json({ error: "Failed to create model endpoint" });
+    }
+  });
+
+  app.patch("/api/model-endpoints/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const parsed = endpointBodySchema.partial().safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid endpoint data", details: parsed.error.flatten() });
+      }
+      const endpoint = await storage.updateModelEndpoint(id, parsed.data);
+      if (!endpoint) return res.status(404).json({ error: "Endpoint not found" });
+      res.json(endpoint);
+    } catch (error) {
+      console.error("Error updating endpoint:", error);
+      res.status(500).json({ error: "Failed to update model endpoint" });
+    }
+  });
+
+  app.delete("/api/model-endpoints/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      await storage.deleteModelEndpoint(id);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting endpoint:", error);
+      res.status(500).json({ error: "Failed to delete model endpoint" });
+    }
+  });
+
+  // Aggregated models list (builtin + custom endpoints)
+  app.get("/api/available-models", async (_req, res) => {
+    try {
+      const endpoints = await storage.getAllModelEndpoints();
+      const builtinModels = BUILTIN_OPENAI_MODELS.filter((m) => m.id !== "gpt-4o-mini-transcribe").map((m) => ({
+        id: m.id,
+        name: m.name,
+        description: m.description,
+        provider: "openai" as const,
+        providerName: "OpenAI (Built-in)",
+      }));
+
+      const customModels = endpoints
+        .filter((ep) => ep.isEnabled)
+        .flatMap((ep) =>
+          ep.models.map((modelId) => ({
+            id: modelId,
+            name: modelId,
+            description: `via ${ep.name}`,
+            provider: ep.providerType,
+            providerName: ep.name,
+          }))
+        );
+
+      res.json([...builtinModels, ...customModels]);
+    } catch (error) {
+      console.error("Error fetching available models:", error);
+      res.status(500).json({ error: "Failed to fetch available models" });
     }
   });
 

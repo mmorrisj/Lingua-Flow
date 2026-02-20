@@ -71,7 +71,29 @@ export const insertLanguageModelConfigSchema = createInsertSchema(languageModelC
 export type LanguageModelConfig = typeof languageModelConfigs.$inferSelect;
 export type InsertLanguageModelConfig = z.infer<typeof insertLanguageModelConfigSchema>;
 
-export const AVAILABLE_MODELS = [
+export const MODEL_PROVIDER_TYPES = ["openai", "huggingface", "local", "custom"] as const;
+export type ModelProviderType = typeof MODEL_PROVIDER_TYPES[number];
+
+export const modelEndpoints = pgTable("model_endpoints", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  providerType: text("provider_type").notNull(),
+  baseUrl: text("base_url").notNull(),
+  apiKeyEnvVar: text("api_key_env_var"),
+  models: text("models").array().notNull(),
+  isEnabled: boolean("is_enabled").default(true),
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
+export const insertModelEndpointSchema = createInsertSchema(modelEndpoints).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type ModelEndpoint = typeof modelEndpoints.$inferSelect;
+export type InsertModelEndpoint = z.infer<typeof insertModelEndpointSchema>;
+
+export const BUILTIN_OPENAI_MODELS = [
   { id: "gpt-5.2", name: "GPT-5.2", description: "Most capable, best for complex translations" },
   { id: "gpt-5.1", name: "GPT-5.1", description: "High quality, good for most tasks" },
   { id: "gpt-5", name: "GPT-5", description: "Reliable general purpose" },
@@ -80,6 +102,8 @@ export const AVAILABLE_MODELS = [
   { id: "o4-mini", name: "O4 Mini", description: "Complex reasoning tasks" },
   { id: "gpt-4o-mini-transcribe", name: "Transcription Model", description: "Speech-to-text only" },
 ] as const;
+
+export const AVAILABLE_MODELS = BUILTIN_OPENAI_MODELS;
 
 export const SUPPORTED_LANGUAGES = [
   { code: "en", name: "English" },

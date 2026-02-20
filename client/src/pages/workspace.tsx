@@ -20,6 +20,14 @@ import {
 import type { Project, TranscriptionSegment, LanguageModelConfig } from "@shared/schema";
 import { AVAILABLE_MODELS, SUPPORTED_LANGUAGES } from "@shared/schema";
 
+interface AggregatedModel {
+  id: string;
+  name: string;
+  description: string;
+  provider: string;
+  providerName: string;
+}
+
 interface WorkspaceProps {
   projectId?: number;
 }
@@ -49,6 +57,10 @@ export default function Workspace({ projectId }: WorkspaceProps) {
 
   const { data: configs } = useQuery<LanguageModelConfig[]>({
     queryKey: ["/api/language-configs"],
+  });
+
+  const { data: allModels } = useQuery<AggregatedModel[]>({
+    queryKey: ["/api/available-models"],
   });
 
   useEffect(() => {
@@ -227,18 +239,41 @@ export default function Workspace({ projectId }: WorkspaceProps) {
 
         <div className="flex items-center gap-2">
           <Select value={selectedModel} onValueChange={setSelectedModel}>
-            <SelectTrigger className="w-[200px]" data-testid="select-model">
+            <SelectTrigger className="w-[240px]" data-testid="select-model">
               <SelectValue placeholder="Select model" />
             </SelectTrigger>
             <SelectContent>
-              {AVAILABLE_MODELS.filter((m) => m.id !== "gpt-4o-mini-transcribe").map((model) => (
-                <SelectItem key={model.id} value={model.id} data-testid={`model-option-${model.id}`}>
-                  <div className="flex flex-col">
-                    <span className="text-sm">{model.name}</span>
-                    <span className="text-xs text-muted-foreground">{model.description}</span>
-                  </div>
-                </SelectItem>
-              ))}
+              {allModels && allModels.length > 0 ? (
+                (() => {
+                  const grouped = allModels.reduce<Record<string, AggregatedModel[]>>((acc, m) => {
+                    if (!acc[m.providerName]) acc[m.providerName] = [];
+                    acc[m.providerName].push(m);
+                    return acc;
+                  }, {});
+                  return Object.entries(grouped).map(([provider, models]) => (
+                    <div key={provider}>
+                      <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">{provider}</div>
+                      {models.map((model) => (
+                        <SelectItem key={model.id} value={model.id} data-testid={`model-option-${model.id}`}>
+                          <div className="flex flex-col">
+                            <span className="text-sm">{model.name}</span>
+                            <span className="text-xs text-muted-foreground">{model.description}</span>
+                          </div>
+                        </SelectItem>
+                      ))}
+                    </div>
+                  ));
+                })()
+              ) : (
+                AVAILABLE_MODELS.filter((m) => m.id !== "gpt-4o-mini-transcribe").map((model) => (
+                  <SelectItem key={model.id} value={model.id} data-testid={`model-option-${model.id}`}>
+                    <div className="flex flex-col">
+                      <span className="text-sm">{model.name}</span>
+                      <span className="text-xs text-muted-foreground">{model.description}</span>
+                    </div>
+                  </SelectItem>
+                ))
+              )}
             </SelectContent>
           </Select>
 
