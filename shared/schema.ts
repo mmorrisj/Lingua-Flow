@@ -128,6 +128,53 @@ export const SUPPORTED_LANGUAGES = [
   { code: "fa", name: "Persian" },
 ] as const;
 
+export const linguists = pgTable("linguists", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email"),
+  specializations: text("specializations").array(),
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
+export const insertLinguistSchema = createInsertSchema(linguists).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type Linguist = typeof linguists.$inferSelect;
+export type InsertLinguist = z.infer<typeof insertLinguistSchema>;
+
+export const segmentReviews = pgTable("segment_reviews", {
+  id: serial("id").primaryKey(),
+  segmentId: integer("segment_id").notNull().references(() => transcriptionSegments.id, { onDelete: "cascade" }),
+  projectId: integer("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+  linguistId: integer("linguist_id").notNull().references(() => linguists.id, { onDelete: "cascade" }),
+  originalText: text("original_text").notNull(),
+  editedText: text("edited_text").notNull(),
+  wasModified: boolean("was_modified").default(false),
+  durationMs: integer("duration_ms"),
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
+export const insertSegmentReviewSchema = createInsertSchema(segmentReviews).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type SegmentReview = typeof segmentReviews.$inferSelect;
+export type InsertSegmentReview = z.infer<typeof insertSegmentReviewSchema>;
+
+export interface LinguistMetrics {
+  linguistId: number;
+  linguistName: string;
+  totalReviews: number;
+  segmentsEdited: number;
+  segmentsApproved: number;
+  totalTimeMs: number;
+  avgTimePerSegmentMs: number;
+  projectsContributed: number;
+}
+
 export interface TranscriptionArtifact {
   projectId: number;
   projectName: string;
@@ -146,9 +193,17 @@ export interface TranscriptionArtifact {
     speaker?: string;
     confidence?: string;
   }[];
+  contributors: {
+    linguistId: number;
+    name: string;
+    segmentsReviewed: number;
+    segmentsEdited: number;
+    totalTimeMs: number;
+  }[];
   metadata: {
     totalSegments: number;
     editedSegments: number;
+    totalReviews: number;
     version: string;
   };
 }

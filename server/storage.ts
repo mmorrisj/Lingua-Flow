@@ -5,9 +5,13 @@ import {
   type TranscriptionSegment, type InsertSegment,
   type LanguageModelConfig, type InsertLanguageModelConfig,
   type ModelEndpoint, type InsertModelEndpoint,
+  type Linguist, type InsertLinguist,
+  type SegmentReview, type InsertSegmentReview,
+  type LinguistMetrics,
   users, projects, transcriptionSegments, languageModelConfigs, modelEndpoints,
+  linguists, segmentReviews,
 } from "@shared/schema";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, sql, and, count } from "drizzle-orm";
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
@@ -38,6 +42,19 @@ export interface IStorage {
   createModelEndpoint(endpoint: InsertModelEndpoint): Promise<ModelEndpoint>;
   updateModelEndpoint(id: number, data: Partial<InsertModelEndpoint>): Promise<ModelEndpoint | undefined>;
   deleteModelEndpoint(id: number): Promise<void>;
+
+  getAllLinguists(): Promise<Linguist[]>;
+  getLinguist(id: number): Promise<Linguist | undefined>;
+  createLinguist(linguist: InsertLinguist): Promise<Linguist>;
+  updateLinguist(id: number, data: Partial<InsertLinguist>): Promise<Linguist | undefined>;
+  deleteLinguist(id: number): Promise<void>;
+
+  createSegmentReview(review: InsertSegmentReview): Promise<SegmentReview>;
+  getReviewsByProject(projectId: number): Promise<SegmentReview[]>;
+  getReviewsByLinguist(linguistId: number): Promise<SegmentReview[]>;
+  getReviewsBySegment(segmentId: number): Promise<SegmentReview[]>;
+  getLinguistMetrics(linguistId?: number): Promise<LinguistMetrics[]>;
+  getProjectReviewMetrics(projectId: number): Promise<LinguistMetrics[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -160,6 +177,117 @@ export class DatabaseStorage implements IStorage {
 
   async deleteModelEndpoint(id: number): Promise<void> {
     await db.delete(modelEndpoints).where(eq(modelEndpoints.id, id));
+  }
+
+  async getAllLinguists(): Promise<Linguist[]> {
+    return db.select().from(linguists).orderBy(linguists.name);
+  }
+
+  async getLinguist(id: number): Promise<Linguist | undefined> {
+    const [linguist] = await db.select().from(linguists).where(eq(linguists.id, id));
+    return linguist;
+  }
+
+  async createLinguist(linguist: InsertLinguist): Promise<Linguist> {
+    const [created] = await db.insert(linguists).values(linguist).returning();
+    return created;
+  }
+
+  async updateLinguist(id: number, data: Partial<InsertLinguist>): Promise<Linguist | undefined> {
+    const [updated] = await db.update(linguists).set(data)
+      .where(eq(linguists.id, id)).returning();
+    return updated;
+  }
+
+  async deleteLinguist(id: number): Promise<void> {
+    await db.delete(segmentReviews).where(eq(segmentReviews.linguistId, id));
+    await db.delete(linguists).where(eq(linguists.id, id));
+  }
+
+  async createSegmentReview(review: InsertSegmentReview): Promise<SegmentReview> {
+    const [created] = await db.insert(segmentReviews).values(review).returning();
+    return created;
+  }
+
+  async getReviewsByProject(projectId: number): Promise<SegmentReview[]> {
+    return db.select().from(segmentReviews)
+      .where(eq(segmentReviews.projectId, projectId))
+      .orderBy(desc(segmentReviews.createdAt));
+  }
+
+  async getReviewsByLinguist(linguistId: number): Promise<SegmentReview[]> {
+    return db.select().from(segmentReviews)
+      .where(eq(segmentReviews.linguistId, linguistId))
+      .orderBy(desc(segmentReviews.createdAt));
+  }
+
+  async getReviewsBySegment(segmentId: number): Promise<SegmentReview[]> {
+    return db.select().from(segmentReviews)
+      .where(eq(segmentReviews.segmentId, segmentId))
+      .orderBy(desc(segmentReviews.createdAt));
+  }
+
+  async getLinguistMetrics(linguistId?: number): Promise<LinguistMetrics[]> {
+    const allLinguists = linguistId
+      ? [await this.getLinguist(linguistId)].filter(Boolean) as Linguist[]
+      : await this.getAllLinguists();
+
+    const metrics: LinguistMetrics[] = [];
+    for (const ling of allLinguists) {
+      const reviews = await db.select().from(segmentReviews)
+        .where(eq(segmentReviews.linguistId, ling.id));
+
+      const totalReviews = reviews.length;
+      const segmentsEdited = reviews.filter(r => r.wasModified).length;
+      const segmentsApproved = reviews.filter(r => !r.wasModified).length;
+      const totalTimeMs = reviews.reduce((sum, r) => sum + (r.durationMs || 0), 0);
+      const avgTimePerSegmentMs = totalReviews > 0 ? Math.round(totalTimeMs / totalReviews) : 0;
+      const projectIds = new Set(reviews.map(r => r.projectId));
+
+      metrics.push({
+        linguistId: ling.id,
+        linguistName: ling.name,
+        totalReviews,
+        segmentsEdited,
+        segmentsApproved,
+        totalTimeMs,
+        avgTimePerSegmentMs,
+        projectsContributed: projectIds.size,
+      });
+    }
+    return metrics;
+  }
+
+  async getProjectReviewMetrics(projectId: number): Promise<LinguistMetrics[]> {
+    const reviews = await db.select().from(segmentReviews)
+      .where(eq(segmentReviews.projectId, projectId));
+
+    const byLinguist = new Map<number, SegmentReview[]>();
+    for (const r of reviews) {
+      if (!byLinguist.has(r.linguistId)) byLinguist.set(r.linguistId, []);
+      byLinguist.get(r.linguistId)!.push(r);
+    }
+
+    const metrics: LinguistMetrics[] = [];
+    for (const [lingId, lingReviews] of byLinguist) {
+      const ling = await this.getLinguist(lingId);
+      if (!ling) continue;
+      const totalReviews = lingReviews.length;
+      const segmentsEdited = lingReviews.filter(r => r.wasModified).length;
+      const segmentsApproved = lingReviews.filter(r => !r.wasModified).length;
+      const totalTimeMs = lingReviews.reduce((sum, r) => sum + (r.durationMs || 0), 0);
+      metrics.push({
+        linguistId: ling.id,
+        linguistName: ling.name,
+        totalReviews,
+        segmentsEdited,
+        segmentsApproved,
+        totalTimeMs,
+        avgTimePerSegmentMs: totalReviews > 0 ? Math.round(totalTimeMs / totalReviews) : 0,
+        projectsContributed: 1,
+      });
+    }
+    return metrics;
   }
 }
 
