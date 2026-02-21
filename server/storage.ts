@@ -269,13 +269,14 @@ export class DatabaseStorage implements IStorage {
     }
 
     const metrics: LinguistMetrics[] = [];
-    for (const [lingId, lingReviews] of byLinguist) {
+    const entries = Array.from(byLinguist.entries());
+    for (const [lingId, lingReviews] of entries) {
       const ling = await this.getLinguist(lingId);
       if (!ling) continue;
       const totalReviews = lingReviews.length;
-      const segmentsEdited = lingReviews.filter(r => r.wasModified).length;
-      const segmentsApproved = lingReviews.filter(r => !r.wasModified).length;
-      const totalTimeMs = lingReviews.reduce((sum, r) => sum + (r.durationMs || 0), 0);
+      const segmentsEdited = lingReviews.filter((r: SegmentReview) => r.wasModified).length;
+      const segmentsApproved = lingReviews.filter((r: SegmentReview) => !r.wasModified).length;
+      const totalTimeMs = lingReviews.reduce((sum: number, r: SegmentReview) => sum + (r.durationMs || 0), 0);
       metrics.push({
         linguistId: ling.id,
         linguistName: ling.name,

@@ -327,6 +327,8 @@ export async function registerRoutes(
 
       const segments = await storage.getSegmentsByProject(id);
 
+      const reviewMetrics = await storage.getProjectReviewMetrics(id);
+
       const artifact: TranscriptionArtifact = {
         projectId: project.id,
         projectName: project.name,
@@ -345,10 +347,18 @@ export async function registerRoutes(
           speaker: s.speaker || undefined,
           confidence: s.confidence || undefined,
         })),
+        contributors: reviewMetrics.map((m) => ({
+          linguistId: m.linguistId,
+          name: m.linguistName,
+          segmentsReviewed: m.totalReviews,
+          segmentsEdited: m.segmentsEdited,
+          totalTimeMs: m.totalTimeMs,
+        })),
         metadata: {
           totalSegments: segments.length,
           editedSegments: segments.filter((s) => s.editedText && s.editedText !== s.originalText).length,
-          version: "1.0.0",
+          totalReviews: reviewMetrics.reduce((sum, m) => sum + m.totalReviews, 0),
+          version: "1.1.0",
         },
       };
 
@@ -492,6 +502,166 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error fetching available models:", error);
       res.status(500).json({ error: "Failed to fetch available models" });
+    }
+  });
+
+  // Linguist CRUD
+  const linguistBodySchema = z.object({
+    name: z.string().min(1),
+    email: z.string().email().nullable().optional(),
+    specializations: z.array(z.string()).nullable().optional(),
+  });
+
+  app.get("/api/linguists", async (_req, res) => {
+    try {
+      const allLinguists = await storage.getAllLinguists();
+      res.json(allLinguists);
+    } catch (error) {
+      console.error("Error fetching linguists:", error);
+      res.status(500).json({ error: "Failed to fetch linguists" });
+    }
+  });
+
+  app.post("/api/linguists", async (req, res) => {
+    try {
+      const parsed = linguistBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid linguist data", details: parsed.error.flatten() });
+      }
+      const linguist = await storage.createLinguist({
+        name: parsed.data.name,
+        email: parsed.data.email || null,
+        specializations: parsed.data.specializations || null,
+      });
+      res.status(201).json(linguist);
+    } catch (error) {
+      console.error("Error creating linguist:", error);
+      res.status(500).json({ error: "Failed to create linguist" });
+    }
+  });
+
+  app.patch("/api/linguists/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const parsed = linguistBodySchema.partial().safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid linguist data", details: parsed.error.flatten() });
+      }
+      const linguist = await storage.updateLinguist(id, parsed.data);
+      if (!linguist) return res.status(404).json({ error: "Linguist not found" });
+      res.json(linguist);
+    } catch (error) {
+      console.error("Error updating linguist:", error);
+      res.status(500).json({ error: "Failed to update linguist" });
+    }
+  });
+
+  app.delete("/api/linguists/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      await storage.deleteLinguist(id);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting linguist:", error);
+      res.status(500).json({ error: "Failed to delete linguist" });
+    }
+  });
+
+  // Segment Reviews
+  const reviewBodySchema = z.object({
+    segmentId: z.number().int().positive(),
+    projectId: z.number().int().positive(),
+    linguistId: z.number().int().positive(),
+    originalText: z.string(),
+    editedText: z.string(),
+    wasModified: z.boolean().optional().default(false),
+    durationMs: z.number().int().nullable().optional(),
+  });
+
+  app.post("/api/reviews", async (req, res) => {
+    try {
+      const parsed = reviewBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid review data", details: parsed.error.flatten() });
+      }
+      const review = await storage.createSegmentReview({
+        ...parsed.data,
+        durationMs: parsed.data.durationMs ?? null,
+        wasModified: parsed.data.wasModified ?? false,
+      });
+      res.status(201).json(review);
+    } catch (error) {
+      console.error("Error creating review:", error);
+      res.status(500).json({ error: "Failed to create review" });
+    }
+  });
+
+  app.get("/api/projects/:id/reviews", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const reviews = await storage.getReviewsByProject(id);
+      res.json(reviews);
+    } catch (error) {
+      console.error("Error fetching project reviews:", error);
+      res.status(500).json({ error: "Failed to fetch project reviews" });
+    }
+  });
+
+  app.get("/api/segments/:id/reviews", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const reviews = await storage.getReviewsBySegment(id);
+      res.json(reviews);
+    } catch (error) {
+      console.error("Error fetching segment reviews:", error);
+      res.status(500).json({ error: "Failed to fetch segment reviews" });
+    }
+  });
+
+  // Metrics & Contributions
+  app.get("/api/review-metrics", async (req, res) => {
+    try {
+      const linguistId = req.query.linguistId ? parseInt(req.query.linguistId as string) : undefined;
+      const metrics = await storage.getLinguistMetrics(linguistId);
+      res.json(metrics);
+    } catch (error) {
+      console.error("Error fetching metrics:", error);
+      res.status(500).json({ error: "Failed to fetch review metrics" });
+    }
+  });
+
+  app.get("/api/projects/:id/review-metrics", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const metrics = await storage.getProjectReviewMetrics(id);
+      res.json(metrics);
+    } catch (error) {
+      console.error("Error fetching project review metrics:", error);
+      res.status(500).json({ error: "Failed to fetch project review metrics" });
+    }
+  });
+
+  app.get("/api/linguists/:id/contributions", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const linguist = await storage.getLinguist(id);
+      if (!linguist) return res.status(404).json({ error: "Linguist not found" });
+
+      const reviews = await storage.getReviewsByLinguist(id);
+      const metrics = await storage.getLinguistMetrics(id);
+
+      const projectIds = [...new Set(reviews.map(r => r.projectId))];
+      const projectDetails = await Promise.all(projectIds.map(pid => storage.getProject(pid)));
+
+      res.json({
+        linguist,
+        metrics: metrics[0] || null,
+        recentReviews: reviews.slice(0, 50),
+        projects: projectDetails.filter(Boolean),
+      });
+    } catch (error) {
+      console.error("Error fetching contributions:", error);
+      res.status(500).json({ error: "Failed to fetch contributions" });
     }
   });
 
