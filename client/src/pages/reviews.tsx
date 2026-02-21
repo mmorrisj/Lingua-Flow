@@ -31,7 +31,7 @@ function formatDuration(ms: number): string {
 export default function Reviews() {
   const { toast } = useToast();
   const [selectedLinguist, setSelectedLinguist] = useState<number | null>(null);
-  const [projectFilter, setProjectFilter] = useState<string>("all");
+  
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [newLinguistName, setNewLinguistName] = useState("");
   const [newLinguistEmail, setNewLinguistEmail] = useState("");
@@ -65,13 +65,13 @@ export default function Reviews() {
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/linguists"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/review-metrics"] });
-      toast({ title: "Linguist added", description: "New linguist has been registered." });
       setAddDialogOpen(false);
       setNewLinguistName("");
       setNewLinguistEmail("");
       setNewLinguistSpecs("");
+      queryClient.invalidateQueries({ queryKey: ["/api/linguists"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/review-metrics"] });
+      toast({ title: "Linguist added", description: "New linguist has been registered." });
     },
     onError: (error: Error) => {
       toast({ title: "Failed to add linguist", description: error.message, variant: "destructive" });
@@ -108,9 +108,7 @@ export default function Reviews() {
   const totalEdited = metrics?.reduce((sum, m) => sum + m.segmentsEdited, 0) || 0;
   const totalTime = metrics?.reduce((sum, m) => sum + m.totalTimeMs, 0) || 0;
 
-  const filteredMetrics = projectFilter === "all"
-    ? metrics
-    : metrics;
+  
 
   return (
     <div className="flex flex-col h-full" data-testid="reviews-page">
