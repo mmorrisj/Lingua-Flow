@@ -1,4 +1,4 @@
-import { Languages, FolderOpen, Settings, Plus, FileJson, Mic } from "lucide-react";
+import { Languages, FolderOpen, Settings, Plus, FileJson, Mic, BarChart3 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import {
   Sidebar,
@@ -20,6 +20,7 @@ import type { Project } from "@shared/schema";
 const navItems = [
   { title: "Workspace", url: "/", icon: Mic },
   { title: "Projects", url: "/projects", icon: FolderOpen },
+  { title: "Reviews", url: "/reviews", icon: BarChart3 },
   { title: "Configuration", url: "/config", icon: Settings },
 ];
 

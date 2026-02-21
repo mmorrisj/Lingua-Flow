@@ -11,6 +11,7 @@ import NotFound from "@/pages/not-found";
 import Workspace from "@/pages/workspace";
 import Projects from "@/pages/projects";
 import Configuration from "@/pages/config";
+import Reviews from "@/pages/reviews";
 
 function WorkspaceRoute() {
   const [, params] = useRoute("/workspace/:id");
@@ -25,6 +26,7 @@ function Router() {
       <Route path="/workspace/:id" component={WorkspaceRoute} />
       <Route path="/projects" component={Projects} />
       <Route path="/config" component={Configuration} />
+      <Route path="/reviews" component={Reviews} />
       <Route component={NotFound} />
     </Switch>
   );

@@ -650,7 +650,7 @@ export async function registerRoutes(
       const reviews = await storage.getReviewsByLinguist(id);
       const metrics = await storage.getLinguistMetrics(id);
 
-      const projectIds = [...new Set(reviews.map(r => r.projectId))];
+      const projectIds = Array.from(new Set(reviews.map(r => r.projectId)));
       const projectDetails = await Promise.all(projectIds.map(pid => storage.getProject(pid)));
 
       res.json({

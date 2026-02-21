@@ -1,11 +1,22 @@
 import { db } from "./db";
-import { languageModelConfigs, projects, transcriptionSegments } from "@shared/schema";
+import { languageModelConfigs, projects, transcriptionSegments, linguists, segmentReviews } from "@shared/schema";
 import { eq } from "drizzle-orm";
 
 export async function seedDatabase() {
   try {
     const existingConfigs = await db.select().from(languageModelConfigs);
-    if (existingConfigs.length > 0) return;
+    if (existingConfigs.length > 0) {
+      const existingLinguists = await db.select().from(linguists);
+      if (existingLinguists.length === 0) {
+        await db.insert(linguists).values([
+          { name: "Dr. Marie Dubois", email: "marie.dubois@example.com", specializations: ["French", "Spanish", "Translation Studies"] },
+          { name: "Kenji Tanaka", email: "kenji.tanaka@example.com", specializations: ["Japanese", "Korean", "East Asian Studies"] },
+          { name: "Sofia Rodriguez", email: "sofia.rodriguez@example.com", specializations: ["Spanish", "Portuguese", "Latin American Studies"] },
+        ]);
+        console.log("Linguists seeded");
+      }
+      return;
+    }
 
     await db.insert(languageModelConfigs).values([
       { languageCode: "en", languageName: "English", defaultModel: "gpt-5.2", isAutoDetect: true },
@@ -118,6 +129,72 @@ export async function seedDatabase() {
         confidence: "0.93",
       },
     ]);
+
+    const existingLinguists = await db.select().from(linguists);
+    if (existingLinguists.length === 0) {
+      const [l1] = await db.insert(linguists).values({
+        name: "Dr. Marie Dubois",
+        email: "marie.dubois@example.com",
+        specializations: ["French", "Spanish", "Translation Studies"],
+      }).returning();
+
+      const [l2] = await db.insert(linguists).values({
+        name: "Kenji Tanaka",
+        email: "kenji.tanaka@example.com",
+        specializations: ["Japanese", "Korean", "East Asian Studies"],
+      }).returning();
+
+      const [l3] = await db.insert(linguists).values({
+        name: "Sofia Rodriguez",
+        email: "sofia.rodriguez@example.com",
+        specializations: ["Spanish", "Portuguese", "Latin American Studies"],
+      }).returning();
+
+      const allSegments = await db.select().from(transcriptionSegments);
+
+      const p1Segments = allSegments.filter(s => s.projectId === p1.id);
+      const p2Segments = allSegments.filter(s => s.projectId === p2.id);
+      const p3Segments = allSegments.filter(s => s.projectId === p3.id);
+
+      const reviewValues = [];
+      for (const seg of p1Segments) {
+        reviewValues.push({
+          segmentId: seg.id,
+          projectId: p1.id,
+          linguistId: l1.id,
+          originalText: seg.originalText,
+          editedText: seg.editedText || seg.originalText,
+          wasModified: !!(seg.editedText && seg.editedText !== seg.originalText),
+          durationMs: 15000 + Math.floor(Math.random() * 30000),
+        });
+      }
+      for (const seg of p2Segments) {
+        reviewValues.push({
+          segmentId: seg.id,
+          projectId: p2.id,
+          linguistId: l2.id,
+          originalText: seg.originalText,
+          editedText: seg.editedText || seg.originalText,
+          wasModified: !!(seg.editedText && seg.editedText !== seg.originalText),
+          durationMs: 20000 + Math.floor(Math.random() * 40000),
+        });
+      }
+      for (const seg of p3Segments) {
+        reviewValues.push({
+          segmentId: seg.id,
+          projectId: p3.id,
+          linguistId: l3.id,
+          originalText: seg.originalText,
+          editedText: seg.editedText || seg.originalText,
+          wasModified: !!(seg.editedText && seg.editedText !== seg.originalText),
+          durationMs: 12000 + Math.floor(Math.random() * 25000),
+        });
+      }
+
+      if (reviewValues.length > 0) {
+        await db.insert(segmentReviews).values(reviewValues);
+      }
+    }
 
     console.log("Database seeded successfully");
   } catch (error) {

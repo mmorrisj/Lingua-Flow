@@ -17,7 +17,7 @@ import {
   Save, RotateCcw, CheckCircle2, AlertCircle, Loader2, FileJson,
   ChevronDown, Copy, Volume2
 } from "lucide-react";
-import type { Project, TranscriptionSegment, LanguageModelConfig } from "@shared/schema";
+import type { Project, TranscriptionSegment, LanguageModelConfig, Linguist } from "@shared/schema";
 import { AVAILABLE_MODELS, SUPPORTED_LANGUAGES } from "@shared/schema";
 
 interface AggregatedModel {
@@ -493,22 +493,56 @@ interface TranscriptionEditorProps {
 function TranscriptionEditor({ project, segments, isLoading, onUpdateSegment, onExport }: TranscriptionEditorProps) {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editText, setEditText] = useState("");
+  const [editStartTime, setEditStartTime] = useState<number | null>(null);
+  const [selectedReviewer, setSelectedReviewer] = useState<string>("");
   const { toast } = useToast();
+
+  const { data: allLinguists } = useQuery<Linguist[]>({
+    queryKey: ["/api/linguists"],
+  });
+
+  const reviewMutation = useMutation({
+    mutationFn: async (data: any) => {
+      const res = await apiRequest("POST", "/api/reviews", data);
+      return res.json();
+    },
+  });
 
   const handleStartEdit = (segment: TranscriptionSegment) => {
     setEditingId(segment.id);
     setEditText(segment.editedText || segment.originalText);
+    setEditStartTime(Date.now());
   };
 
   const handleSaveEdit = (segmentId: number) => {
+    const segment = segments.find(s => s.id === segmentId);
+    const originalText = segment?.editedText || segment?.originalText || "";
+    const wasModified = editText !== originalText;
+    const durationMs = editStartTime ? Date.now() - editStartTime : null;
+
     onUpdateSegment(segmentId, editText);
+
+    if (selectedReviewer && segment) {
+      reviewMutation.mutate({
+        segmentId,
+        projectId: project.id,
+        linguistId: parseInt(selectedReviewer),
+        originalText,
+        editedText: editText,
+        wasModified,
+        durationMs,
+      });
+    }
+
     setEditingId(null);
     setEditText("");
+    setEditStartTime(null);
   };
 
   const handleCancelEdit = () => {
     setEditingId(null);
     setEditText("");
+    setEditStartTime(null);
   };
 
   const handleCopyAll = () => {
@@ -546,6 +580,20 @@ function TranscriptionEditor({ project, segments, isLoading, onUpdateSegment, on
           </span>
         </div>
         <div className="flex items-center gap-2">
+          {allLinguists && allLinguists.length > 0 && (
+            <Select value={selectedReviewer} onValueChange={setSelectedReviewer}>
+              <SelectTrigger className="w-[180px] h-8 text-xs" data-testid="select-reviewer">
+                <SelectValue placeholder="Select reviewer" />
+              </SelectTrigger>
+              <SelectContent>
+                {allLinguists.map((ling) => (
+                  <SelectItem key={ling.id} value={String(ling.id)} data-testid={`reviewer-option-${ling.id}`}>
+                    {ling.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           <Button variant="ghost" size="sm" onClick={handleCopyAll} data-testid="button-copy-all">
             <Copy className="w-3.5 h-3.5 mr-1" />
             Copy All
