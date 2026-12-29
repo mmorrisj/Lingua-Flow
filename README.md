@@ -23,6 +23,17 @@ _Shown with the sample data that loads on first run. The people are made up._
 The Reviews page shows how many segments each linguist has reviewed and edited,
 and how long they spent.
 
+## See the workflow animated
+
+[![Animated walkthrough of the LinguaFlow workflow](docs/preview.png)](https://mmorrisj.github.io/Lingua-Flow/)
+
+**[Open the animated walkthrough](https://mmorrisj.github.io/Lingua-Flow/)**, or open
+`docs/index.html` straight from a clone. It follows one piece of content through
+the steps above and names the problem each one solves. It needs no server and no
+build step. The sample sentences, model names and linguists in it are made up.
+
+To change it, edit `docs/workflow.js`; the stage text and sample content are at the top.
+
 ## Current limits
 
 - **It doesn't translate automatically.** A linguist can type a translation as the
