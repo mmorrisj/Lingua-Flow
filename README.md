@@ -109,3 +109,7 @@ Where to look:
 - `client/src/pages/`: Workspace, Projects, Reviews and Configuration
 - `server/replit_integrations/`: starter code from Replit. Only its audio
   conversion is used.
+
+## License
+
+[MIT](LICENSE)
