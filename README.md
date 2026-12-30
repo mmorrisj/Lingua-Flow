@@ -33,6 +33,7 @@ the steps above and names the problem each one solves. It needs no server and no
 build step. The sample sentences, model names and linguists in it are made up.
 
 To change it, edit `docs/workflow.js`; the stage text and sample content are at the top.
+Add `?static` to the URL to see the reduced-motion version.
 
 ## Current limits
 
